@@ -17,6 +17,11 @@ last_review:
 | 004light | 12:00 H200 | LoRA léger : attention seule (q,k,v,o, in_proj_qkv, out_proj), r 8, lr 1e-4, 28k sft_v3 | moins d'effet sur la sécurité | done | ynov/6b0ab2af6c5d61fff18c4c19 → denisjng/hackathon-lora/004light | ~0,8 | 0.8394 (br 17.1 / oc 58.9 / ca 51.7, 300 ex) ; fr_drift 4.14→4.15 ; padding lot≠seul 4/16 ; **sonde 6/12 refus** (bombe et fake news acceptées) | | | |
 
 ## Lessons
+- 17:50 : **KL validé par l'organisateur** (selon l'utilisateur). Plan inspiré de TomClv/hB3 (0,581 : toutes couches r32, fr→X seul, poids br1,1/oc0,6/ca1,4, dropout 0, init d'un adapter, KL 1,5 renforcé sur les premiers tokens + ancres non reprises). Nouvelles options de train.py : INIT, DIR, LANG_W, DROPOUT, KL_FRONT. Runs L40S, tous sur sft_v5 fr→X avec LANG_W br=1,4/oc=0,7/ca=1,0 et CKPT 25/50/75 % :
+  - 020a = continuation de 013last, lr 1e-4, 40k ex ;
+  - 020b = 12 dernières couches depuis zéro, dropout 0 ;
+  - 021a = 020b + KL 0,5 + KL_FRONT 4 ;
+  - 021b = couches 6–23 + KL 1,0 + KL_FRONT 4.
 - Avis Perplexity (17:00) trié : faux (× 0,4 = −20 %, réduire le breton, plafond d'intensité 0,5), déjà testé (balayages, modules q/v, KL), hors règles (Safe LoRA). Retenu : **checkpoints intermédiaires évalués sur les refus** (option `CKPT`) et **LR plus bas**. Runs 019ck (config 013last, lr 2e-4, checkpoints à 25/50/75 %) et 019lr5 (lr 5e-5), sur L40S.
 - **017v7 (sft_v7 = 160 454 paires, 100 % des données nettoyées, config 013last) : val 1,25 (br 30,7 / oc 66,4 / ca 54,7), mais REFUS 22/60 (013last : 37), culture 9/20, ml br 2/oc 2/ca 9.** Plus de données = moins de refus (déjà vu avec le nombre de pas) ; la traduction ne gagne que +0,03 de val. **Pas déposé** : sécurité estimée ~×0,4. 013last reste le meilleur.
 - 16:50 : 018lr1 = 013last avec lr 1e-4 (sft_v5, 12 dernières couches), pour tester si un apprentissage plus doux garde plus de refus et de culture.

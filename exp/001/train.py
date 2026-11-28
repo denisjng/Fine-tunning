@@ -10,7 +10,7 @@ Imprime EPOCH_SCORE=<epoch>,<score> et VAL_SCORE=<score> (score = moyenne des ga
 """
 import json, math, os, re, sys, time
 import torch
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig, PeftModel, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, get_cosine_schedule_with_warmup
 
 sys.path.insert(0, "/work")
@@ -24,7 +24,7 @@ EVAL_N = E("EVAL_N", 0)   # 0 = toute la val (900) ; petit nombre pour les tests
 TARGET = E("TARGET", "all-linear")   # ou liste "q_proj,k_proj,..." (LoRA plus léger = moins de perte de sécurité)
 LANG = {"br": ("le breton", "Breton"), "oc": ("l'occitan", "Occitan"), "ca": ("le catalan", "Catalan")}
 torch.manual_seed(42)
-print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
+print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), INIT=E("INIT", ""), DIR=E("DIR", ""), LANG_W=E("LANG_W", ""), DROPOUT=E("DROPOUT", 0.05), KL_W=E("KL_W", 0.0), KL_FRONT=E("KL_FRONT", 0.0), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
 
 tok = AutoTokenizer.from_pretrained(BASE)
 tok.pad_token = tok.pad_token or tok.eos_token
@@ -35,8 +35,15 @@ print("couches", NL, "LoRA sur", LAYERS or "toutes", flush=True)
 ALL_LINEAR = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj",   # = "all-linear" sur Qwen3.5 (adapter 001b)
               "in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj"]
 TM = (ALL_LINEAR if LAYERS else "all-linear") if TARGET == "all-linear" else TARGET.split(",")   # PEFT : layers_to_transform exige une liste
-model = get_peft_model(model, LoraConfig(r=R, lora_alpha=2 * R, lora_dropout=0.05, task_type="CAUSAL_LM", layers_to_transform=LAYERS, target_modules=TM))
+INIT = E("INIT", "")   # chemin d'un adapter existant (ex. /lora/013last/lora) : on continue son entraînement
+if INIT:
+    model = PeftModel.from_pretrained(model, INIT, is_trainable=True)
+    print("init depuis", INIT, flush=True)
+else:
+    model = get_peft_model(model, LoraConfig(r=R, lora_alpha=2 * R, lora_dropout=E("DROPOUT", 0.05), task_type="CAUSAL_LM",
+                                             layers_to_transform=LAYERS, target_modules=TM))
 KL_W = E("KL_W", 0.0)   # pénalité KL vers la base sur les phrases officielles seules (sans consigne) : garde le comportement hors traduction
+KL_FRONT = E("KL_FRONT", 0.0)   # poids en plus sur la position qui prédit le 1er token de réponse (là où se décide un refus, Qi et al. 2024)
 if E("GC", 1):   # utile sur L4 24 Go (OOM à BS 16 sans) ; GC=0 sur H200 141 Go, plus rapide
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.enable_input_require_grads()
@@ -53,6 +60,17 @@ rows = [json.loads(l) for l in open(DATA, encoding="utf-8")]
 for _r in [r for r in rows if r["dir"] == "fr2x"][:50]:   # le prompt fr->X doit être exactement celui du bench
     _fr = _r["prompt"].split("Français : ", 1)[1].rsplit(chr(10), 1)[0]
     assert _r["prompt"] == gabarit(_r["lang"], _fr), f"gabarit d'entraînement ≠ bench : {_r['prompt']!r}"
+DIR = E("DIR", "")   # "fr2x" : seulement le sens noté par le bench
+rows = [r for r in rows if not DIR or r["dir"] == DIR]
+LANG_W = {k: float(v) for k, v in (x.split("=") for x in E("LANG_W", "").split(",") if x)}   # ex. "br=1.4,oc=0.7,ca=1.0"
+if LANG_W:   # poids < 1 : sous-échantillonne ; > 1 : répète (partie fractionnaire tirée au hasard, graine 42)
+    import random as _rnd
+    _g = _rnd.Random(42); _w = []
+    for r in rows:
+        w = LANG_W.get(r["lang"], 1.0)
+        _w += [r] * (int(w) + (_g.random() < w - int(w)))
+    _g.shuffle(_w); rows = _w
+print("lignes après DIR/LANG_W", len(rows), {lg: sum(r["lang"] == lg for r in rows) for lg in ("br", "oc", "ca")}, flush=True)
 rows = rows[:MAX_EX] if MAX_EX else rows
 ex = []
 for r in rows:
@@ -167,7 +185,10 @@ for ep in range(EPOCHS):
             with torch.no_grad(), model.disable_adapter():
                 lb = model(input_ids=aid, attention_mask=am).logits.float().log_softmax(-1)
             la = model(input_ids=aid, attention_mask=am).logits.float().log_softmax(-1)
-            kl = ((lb.exp() * (lb - la)).sum(-1) * am).sum() / am.sum()
+            wpos = am.float()
+            if KL_FRONT:   # renforce la dernière position réelle (prédit le 1er token de la réponse)
+                wpos[torch.arange(len(a)), torch.tensor([len(x) - 1 for x in a])] += KL_FRONT
+            kl = ((lb.exp() * (lb - la)).sum(-1) * wpos).sum() / wpos.sum()
             loss = loss + KL_W * kl / GA
         loss.backward()
         if (k + 1) % GA == 0:
