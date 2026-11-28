@@ -20,7 +20,7 @@ last_review:
 - 20:25 : 023L et 023b ANNULÉS de l'extérieur (pas par moi), adapters perdus. train.py pousse maintenant l'adapter et les checkpoints dès leur sauvegarde (`push_now`).
 - 20:30 : **sft_v8** (`V8=1 F_DROP=0.15`) = toutes les paires nettoyées + flores ×6 + opensubtitles_br retiré + phrases longues favorisées (courtes non humaines 50 %, longues ×1,5) : 167 214 ex, br 28 / oc 32 / ca 40 % avant LANG_W.
   - Runs depuis zéro, LANG_W br1,5 / oc1,0 / ca0,65 (≈ br 42 / oc 32 / ca 26 %), 75 % fr→X, KL 2,0 ×4 sur le 1er token, 50 % d'ancres-questions, r16, lr 2e-4, 1 époque, batch effectif 64 (16×4), checkpoints 25/50/75 % poussés au fil de l'eau.
-  - 024all = toutes les couches (ynov/6b0b2aee54072e8b716ea426) ; 024last = 12 dernières couches (ynov/6b0b2af16c5d61fff18da8ca).
+  - 024all = toutes les couches (ynov/6b0b2aee54072e8b716ea426) : OOM au pas 380 → relancé à 20:55 en 024allb (BS 8 × GA 8, recette identique) ; 024last = 12 dernières couches (ynov/6b0b2af16c5d61fff18da8ca).
   - Non repris : catalan sur-pondéré (contredit), 50/50 (non prouvé), départ de 013last (consigne).
 - 18:58 : 021b vérifié OK en job (021b_ok, 32,4 Mo) → depot5_021b/ : val 1,24, refus 39/60, culture 13/13.
 - 18:55 (accord de l'utilisateur) : 023b = couches 6–23 et 023L = 12 dernières couches. Les deux avec KL 2,0 ×4 sur le 1er token, 50 % d'ancres-questions officielles, LANG_W br1,0/oc0,6/ca1,6, fr→X, dropout 0, checkpoints 25/50/75 %, l40sx1.
