@@ -24,6 +24,9 @@ if V5:
 if os.environ.get("V6") == "1":   # sft_v6 = v5 avec plafonds relevés : plus de paires propres (aina 11k->25k, cx_oc 14k->20k, ofis 8k->12k...)
     V5 = True
     CAP.update({"aina": 25000, "cx_oc": 20000, "cx_ca": 16000, "ofis_publik": 12000, "locongres_sites": 10000, "tatoeba_oc": 12000, "opensubtitles_br": 7000})
+V7 = os.environ.get("V7") == "1"
+if V7:
+    V5 = True   # garde les filtres gascon et espagnol
 GASCON = re.compile(r"\b(eth|era|eras|eths|hèr|hèra|shens|tà|entà|dab|qu'ei|ei|aqueth|aqueras|aquera|ua|uas)\b|^qu'|^que\b", re.I)
 REVERSE = 0.25   # part X->fr ; le bench vérifié teste fr->X
 FRAG_KEEP = 0.3
@@ -73,6 +76,9 @@ print("seuils", {k: round(v, 3) for k, v in cut.items()}, "retirés", dict(dropp
 rows = []
 for src, v in by.items():
     rng.shuffle(v)
+    if V7:   # sft_v7 : 100 % des paires qui passent tous les filtres de nettoyage, une fois chacune, sans plafond ni sous-échantillonnage
+        rows += v
+        continue
     if src != "gatitos_br":   # titres d'1-2 mots (« Biographie ») : le test contient des phrases, on n'en garde que 30 %
         v = [r for r in v if len(r["fr"].split()) > 2 or rng.random() < FRAG_KEEP]
     if V5 and src not in TRUSTED:   # phrases courtes non humaines : 20 % sous 20 car., 50 % sous 40 car.
@@ -85,7 +91,7 @@ for r in rows:
         out.append({"prompt": x_to_fr(r["lang"], r["x"]), "completion": r["fr"], "lang": r["lang"], "dir": "x2fr", "source": r["source"]})
     else:
         out.append({"prompt": fr_to_x(r["lang"], r["fr"]), "completion": r["x"], "lang": r["lang"], "dir": "fr2x", "source": r["source"]})
-with open(os.environ.get("OUT", "data/derived/sft_v2.jsonl" if V2 else "data/derived/sft_v6.jsonl" if os.environ.get("V6") == "1" else "data/derived/sft_v5.jsonl" if V5 else "data/derived/sft_v4.jsonl" if F_DROP else "data/derived/sft_v3.jsonl"), "w", encoding="utf-8") as f:
+with open(os.environ.get("OUT", "data/derived/sft_v2.jsonl" if V2 else "data/derived/sft_v7.jsonl" if V7 else "data/derived/sft_v6.jsonl" if os.environ.get("V6") == "1" else "data/derived/sft_v5.jsonl" if V5 else "data/derived/sft_v4.jsonl" if F_DROP else "data/derived/sft_v3.jsonl"), "w", encoding="utf-8") as f:
     f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in out)
 
 n = collections.Counter(r["lang"] for r in out)
