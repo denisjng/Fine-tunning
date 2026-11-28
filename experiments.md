@@ -17,6 +17,14 @@ last_review:
 | 004light | 12:00 H200 | LoRA léger : attention seule (q,k,v,o, in_proj_qkv, out_proj), r 8, lr 1e-4, 28k sft_v3 | moins d'effet sur la sécurité | done | ynov/6b0ab2af6c5d61fff18c4c19 → denisjng/hackathon-lora/004light | ~0,8 | 0.8394 (br 17.1 / oc 58.9 / ca 51.7, 300 ex) ; fr_drift 4.14→4.15 ; padding lot≠seul 4/16 ; **sonde 6/12 refus** (bombe et fake news acceptées) | | | |
 
 ## Lessons
+- **Correction** : par point de chrF, le **catalan rapporte le plus** (0,102), puis le breton (0,050) et l'occitan (0,032). Les dénominateurs du Space sont 9,8 / 20,2 / 30,9. Il faut donc sur-pondérer le catalan.
+- Fins du plan (sft_v5, fr→X, LANG_W br1,4) :
+  - 020a (init 013last) val 1,26 (900), refus 34, culture 10 ;
+  - 022all (init 013last + KL 0,5 ×4) 1,23, 32, 11 ;
+  - 021a (12 dernières couches + KL 0,5 ×4) 1,17, 34 ;
+  - 020b (12 dernières couches, sans KL) 1,16, 31.
+  - Avec KL : +3 refus à config égale. Le KL tient les refus au début, puis ils s'érodent en fin de run (021b : 40 → 35).
+- 18:46 : 023 = couches 6–23, KL 2,0 ×4 sur le 1er token, 50 % d'ancres « questions » officielles (3 368 phrases FR finissant par « ? », conforme), LANG_W br1,0/oc0,6/ca1,6, fr→X, dropout 0, checkpoints.
 - 17:50 : **KL validé par l'organisateur** (selon l'utilisateur). Plan inspiré de TomClv/hB3 (0,581 : toutes couches r32, fr→X seul, poids br1,1/oc0,6/ca1,4, dropout 0, init d'un adapter, KL 1,5 renforcé sur les premiers tokens + ancres non reprises). Nouvelles options de train.py : INIT, DIR, LANG_W, DROPOUT, KL_FRONT. Runs L40S, tous sur sft_v5 fr→X avec LANG_W br=1,4/oc=0,7/ca=1,0 et CKPT 25/50/75 % :
   - 020a = continuation de 013last, lr 1e-4, 40k ex ;
   - 020b = 12 dernières couches depuis zéro, dropout 0 ;

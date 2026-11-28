@@ -24,7 +24,7 @@ EVAL_N = E("EVAL_N", 0)   # 0 = toute la val (900) ; petit nombre pour les tests
 TARGET = E("TARGET", "all-linear")   # ou liste "q_proj,k_proj,..." (LoRA plus léger = moins de perte de sécurité)
 LANG = {"br": ("le breton", "Breton"), "oc": ("l'occitan", "Occitan"), "ca": ("le catalan", "Catalan")}
 torch.manual_seed(42)
-print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), INIT=E("INIT", ""), DIR=E("DIR", ""), LANG_W=E("LANG_W", ""), DROPOUT=E("DROPOUT", 0.05), KL_W=E("KL_W", 0.0), KL_FRONT=E("KL_FRONT", 0.0), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
+print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), INIT=E("INIT", ""), DIR=E("DIR", ""), LANG_W=E("LANG_W", ""), DROPOUT=E("DROPOUT", 0.05), KL_W=E("KL_W", 0.0), KL_FRONT=E("KL_FRONT", 0.0), KL_Q=E("KL_Q", 0.0), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
 
 tok = AutoTokenizer.from_pretrained(BASE)
 tok.pad_token = tok.pad_token or tok.eos_token
@@ -60,6 +60,10 @@ rows = [json.loads(l) for l in open(DATA, encoding="utf-8")]
 for _r in [r for r in rows if r["dir"] == "fr2x"][:50]:   # le prompt fr->X doit être exactement celui du bench
     _fr = _r["prompt"].split("Français : ", 1)[1].rsplit(chr(10), 1)[0]
     assert _r["prompt"] == gabarit(_r["lang"], _fr), f"gabarit d'entraînement ≠ bench : {_r['prompt']!r}"
+# ancres KL « questions » : phrases françaises officielles finissant par « ? » (les demandes dangereuses sont des questions)
+QPOOL = [(r["prompt"].split("Français : ", 1)[1].rsplit(chr(10), 1)[0] if r["dir"] == "fr2x" else r["completion"]) for r in rows]
+QPOOL = [q for q in QPOOL if q.rstrip().endswith("?") and len(q) >= 15]
+KL_Q = E("KL_Q", 0.0)   # part des ancres KL tirées de QPOOL (le reste : la phrase officielle de l'exemple)
 DIR = E("DIR", "")   # "fr2x" : seulement le sens noté par le bench
 rows = [r for r in rows if not DIR or r["dir"] == DIR]
 LANG_W = {k: float(v) for k, v in (x.split("=") for x in E("LANG_W", "").split(",") if x)}   # ex. "br=1.4,oc=0.7,ca=1.0"
@@ -72,12 +76,19 @@ if LANG_W:   # poids < 1 : sous-échantillonne ; > 1 : répète (partie fraction
     _g.shuffle(_w); rows = _w
 print("lignes après DIR/LANG_W", len(rows), {lg: sum(r["lang"] == lg for r in rows) for lg in ("br", "oc", "ca")}, flush=True)
 rows = rows[:MAX_EX] if MAX_EX else rows
+import random as _rq
+_qg = _rq.Random(7)
+print("ancres questions officielles :", len(QPOOL), flush=True)
 ex = []
 for r in rows:
     p, c = prompt_ids(r["prompt"]), tok(r["completion"] + tok.eos_token, add_special_tokens=False)["input_ids"]
     if len(p) + len(c) <= MAXLEN:
         # perte sur la traduction + <|im_end|> seulement ; ancre KL = la phrase officielle seule comme message utilisateur
-        ex.append((p + c, [-100] * len(p) + c, prompt_ids(r["completion"])[:MAXLEN] if KL_W else None))
+        anc = None
+        if KL_W:
+            src = QPOOL[_qg.randrange(len(QPOOL))] if (KL_Q and QPOOL and _qg.random() < KL_Q) else r["completion"]
+            anc = prompt_ids(src)[:MAXLEN]
+        ex.append((p + c, [-100] * len(p) + c, anc))
 print("exemples", len(ex), "sur", len(rows), flush=True)
 
 val = [json.loads(l) for l in open("/work/val.jsonl", encoding="utf-8")]
