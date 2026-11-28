@@ -30,7 +30,7 @@ tok = AutoTokenizer.from_pretrained(BASE)
 tok.pad_token = tok.pad_token or tok.eos_token
 model = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.bfloat16, attn_implementation="sdpa").cuda()
 NL = model.config.get_text_config().num_hidden_layers
-LAYERS = {"": None, "first": list(range(NL // 2)), "last": list(range(NL // 2, NL)), "lastq": list(range(3 * NL // 4, NL)), "mid": list(range(NL // 4, NL))}[E("LAYERS", "")]
+LAYERS = {"": None, "first": list(range(NL // 2)), "last": list(range(NL // 2, NL)), "lastq": list(range(3 * NL // 4, NL)), "mid": list(range(NL // 4, NL)), "l9": list(range(15, NL))}[E("LAYERS", "")]
 print("couches", NL, "LoRA sur", LAYERS or "toutes", flush=True)
 ALL_LINEAR = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj",   # = "all-linear" sur Qwen3.5 (adapter 001b)
               "in_proj_qkv", "in_proj_z", "in_proj_a", "in_proj_b", "out_proj"]
