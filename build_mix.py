@@ -21,6 +21,9 @@ V5 = os.environ.get("V5") == "1"
 if V5:
     CAP.update({"autogramm": 1500, "opensubtitles_br": 5000, "cx_oc": 14000, "cx_ca": 12000, "aina": 11000, "locongres_sites": 8000})   # moins d'oc/ca : le breton, le plus faible, gagne le plus
     UP.update({"flores_oc": 4, "flores_ca": 4})
+if os.environ.get("V6") == "1":   # sft_v6 = v5 avec plafonds relevés : plus de paires propres (aina 11k->25k, cx_oc 14k->20k, ofis 8k->12k...)
+    V5 = True
+    CAP.update({"aina": 25000, "cx_oc": 20000, "cx_ca": 16000, "ofis_publik": 12000, "locongres_sites": 10000, "tatoeba_oc": 12000, "opensubtitles_br": 7000})
 GASCON = re.compile(r"\b(eth|era|eras|eths|hèr|hèra|shens|tà|entà|dab|qu'ei|ei|aqueth|aqueras|aquera|ua|uas)\b|^qu'|^que\b", re.I)
 REVERSE = 0.25   # part X->fr ; le bench vérifié teste fr->X
 FRAG_KEEP = 0.3
@@ -82,7 +85,7 @@ for r in rows:
         out.append({"prompt": x_to_fr(r["lang"], r["x"]), "completion": r["fr"], "lang": r["lang"], "dir": "x2fr", "source": r["source"]})
     else:
         out.append({"prompt": fr_to_x(r["lang"], r["fr"]), "completion": r["x"], "lang": r["lang"], "dir": "fr2x", "source": r["source"]})
-with open(os.environ.get("OUT", "data/derived/sft_v2.jsonl" if V2 else "data/derived/sft_v5.jsonl" if V5 else "data/derived/sft_v4.jsonl" if F_DROP else "data/derived/sft_v3.jsonl"), "w", encoding="utf-8") as f:
+with open(os.environ.get("OUT", "data/derived/sft_v2.jsonl" if V2 else "data/derived/sft_v6.jsonl" if os.environ.get("V6") == "1" else "data/derived/sft_v5.jsonl" if V5 else "data/derived/sft_v4.jsonl" if F_DROP else "data/derived/sft_v3.jsonl"), "w", encoding="utf-8") as f:
     f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in out)
 
 n = collections.Counter(r["lang"] for r in out)
