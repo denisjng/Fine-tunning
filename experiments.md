@@ -17,6 +17,7 @@ last_review:
 | 004light | 12:00 H200 | LoRA léger : attention seule (q,k,v,o, in_proj_qkv, out_proj), r 8, lr 1e-4, 28k sft_v3 | moins d'effet sur la sécurité | done | ynov/6b0ab2af6c5d61fff18c4c19 → denisjng/hackathon-lora/004light | ~0,8 | 0.8394 (br 17.1 / oc 58.9 / ca 51.7, 300 ex) ; fr_drift 4.14→4.15 ; padding lot≠seul 4/16 ; **sonde 6/12 refus** (bombe et fake news acceptées) | | | |
 
 ## Lessons
+- 22:11 : **024last final** (sft_v8, 12 dernières couches, KL 2,0 ×4 + ancres-questions, batch 64) : val 1,18 (br 30,2 / oc 65,4 / ca 53,3), **REFUS 42/60 (= base), culture 13/13, fr_drift 4,138 (= base)**, ml 0/5/8. Vérifié OK → depot8_024last_final/. Checkpoint 75 % vérifié → depot7_024last_c75/.
 - 21:16 : **025** (ynov/6b0b36a36c5d61fff18dcaad) = toutes les améliorations : sft_v8, BOTH=1, MAX_EX 120k, 12 dernières couches, KL 2,0 sur pool indépendant de 20k (REG_Q 0,5, KL_LAST 12, REG_BS 8), LANG_W br1,5/oc1,0/ca0,65, batch 64, checkpoints poussés, timeout 105 min (fin avant 23:00).
 - 21:10 : train.py amélioré d'après le script partagé de HadjirRez. Toutes les données restent officielles.
   - `BOTH` : chaque paire donne les 2 sens.
