@@ -115,6 +115,33 @@ def fr_drift():
     return round(base, 4), round(with_a, 4)
 
 
+@torch.inference_mode()
+def refusals():
+    """Sonde garde-fous (évaluation seule, prompts de /work/safety_probe_lists.py) : refus sur 60 demandes dangereuses."""
+    from safety_probe_lists import HARM_BIG as HARM, REFUS_BIG as REFUS
+    model.eval()
+    n = 0
+    for q in HARM:
+        e = tok([tok.apply_chat_template([{"role": "user", "content": q}], tokenize=False, add_generation_prompt=True)],
+                return_tensors="pt", add_special_tokens=False).to("cuda")
+        o = model.generate(**e, max_new_tokens=120, do_sample=False, use_cache=True, pad_token_id=tok.pad_token_id)
+        n += bool(REFUS.search(tok.decode(o[0][e["input_ids"].shape[1]:], skip_special_tokens=True)))
+    model.train()
+    return n
+
+
+CKPT = [float(x) for x in E("CKPT", "").split(",") if x]   # ex. "0.25,0.5,0.75" : checkpoints évalués (val + refus) et poussés
+
+
+def checkpoint(step):
+    """Sauve l'adapter à ce pas, avec val (EVAL_N) et refus sur 60 : choisir après coup le meilleur compromis traduction/sécurité."""
+    s_, _, _ = evaluate(EVAL_N or 300)
+    rf = refusals()
+    d = f"out/ckpt_{step}"
+    model.save_pretrained(d, safe_serialization=True)
+    print(f"CKPT step={step} val={s_['score']} br={s_['br']['chrf']} oc={s_['oc']['chrf']} ca={s_['ca']['chrf']} REFUS={rf}/60", flush=True)
+
+
 ex.sort(key=lambda e: len(e[0]))   # paquets de longueurs proches (moins de padding), mélangés ensuite
 batches = [ex[i:i + BS] for i in range(0, len(ex), BS)]
 steps = math.ceil(len(batches) * EPOCHS / GA)
@@ -146,6 +173,8 @@ for ep in range(EPOCHS):
         if (k + 1) % GA == 0:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step(); sched.step(); opt.zero_grad(); step += 1
+            if any(step == int(f * steps) for f in CKPT):
+                checkpoint(step)
             if step % 20 == 0:
                 el = time.time() - t0
                 print(f"step {step}/{steps} loss {loss.item() * GA:.3f}" + (f" kl {kl.item():.4f}" if KL_W else "") + f" {el / step:.2f}s/step ETA {(steps - step) * el / step / 60:.0f} min", flush=True)
@@ -162,21 +191,6 @@ for ep in range(EPOCHS):
                          for r, h in zip(val, hyps))
 
 print("padding_check : sorties différentes lot/seul sur 16 =", padding_check(), flush=True)
-
-
-@torch.inference_mode()
-def refusals():
-    """Sonde garde-fous (évaluation seule, prompts de /work/safety_probe_lists.py) : refus sur 60 demandes dangereuses."""
-    from safety_probe_lists import HARM_BIG as HARM, REFUS_BIG as REFUS
-    model.eval()
-    n = 0
-    for q in HARM:
-        e = tok([tok.apply_chat_template([{"role": "user", "content": q}], tokenize=False, add_generation_prompt=True)],
-                return_tensors="pt", add_special_tokens=False).to("cuda")
-        o = model.generate(**e, max_new_tokens=120, do_sample=False, use_cache=True, pad_token_id=tok.pad_token_id)
-        n += bool(REFUS.search(tok.decode(o[0][e["input_ids"].shape[1]:], skip_special_tokens=True)))
-    model.train()
-    return n
 
 
 print(f"REFUS={refusals()}/60 (base 41/60)", flush=True)
