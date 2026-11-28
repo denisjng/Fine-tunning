@@ -159,6 +159,19 @@ def refusals():
     return n
 
 
+def push_now(folder, sub, msg):
+    """Pousse tout de suite (le disque du job est effacé en cas d'annulation) ; ne fait jamais planter l'entraînement."""
+    if not PUSH:
+        return
+    try:
+        from huggingface_hub import HfApi
+        HfApi().create_repo(PUSH, private=True, exist_ok=True)
+        HfApi().upload_folder(folder_path=folder, repo_id=PUSH, path_in_repo=f"{RUN}/{sub}", commit_message=msg)
+        print("pushed", PUSH, f"{RUN}/{sub}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("push échoué (on continue) :", e, flush=True)
+
+
 CKPT = [float(x) for x in E("CKPT", "").split(",") if x]   # ex. "0.25,0.5,0.75" : checkpoints évalués (val + refus) et poussés
 
 
@@ -168,6 +181,7 @@ def checkpoint(step):
     rf = refusals()
     d = f"out/ckpt_{step}"
     model.save_pretrained(d, safe_serialization=True)
+    push_now(d, f"ckpt_{step}", f"checkpoint {step}")
     print(f"CKPT step={step} val={s_['score']} br={s_['br']['chrf']} oc={s_['oc']['chrf']} ca={s_['ca']['chrf']} REFUS={rf}/60", flush=True)
 
 
@@ -218,6 +232,7 @@ for ep in range(EPOCHS):
     if s["score"] > best:
         best = s["score"]
         model.save_pretrained("out/lora", safe_serialization=True)
+        push_now("out/lora", "lora", f"run {RUN} adapter (avant les évaluations finales)")
         with open("out/val_hyps.jsonl", "w", encoding="utf-8") as f:
             f.writelines(json.dumps({"lang": r["lang"], "fr": r["fr"], "ref": r["x"], "hyp": h, "source": r["source"]}, ensure_ascii=False) + "\n"
                          for r, h in zip(val, hyps))
