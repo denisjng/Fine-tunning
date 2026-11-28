@@ -24,7 +24,7 @@ last_review:
   - 021a (12 dernières couches + KL 0,5 ×4) 1,17, 34 ;
   - 020b (12 dernières couches, sans KL) 1,16, 31.
   - Avec KL : +3 refus à config égale. Le KL tient les refus au début, puis ils s'érodent en fin de run (021b : 40 → 35).
-- 18:46 : 023 = couches 6–23, KL 2,0 ×4 sur le 1er token, 50 % d'ancres « questions » officielles (3 368 phrases FR finissant par « ? », conforme), LANG_W br1,0/oc0,6/ca1,6, fr→X, dropout 0, checkpoints.
+- 18:46 : 023 (ANNULÉ à la demande de l'utilisateur) = couches 6–23, KL 2,0 ×4 sur le 1er token, 50 % d'ancres « questions » officielles (3 368 phrases FR finissant par « ? », conforme), LANG_W br1,0/oc0,6/ca1,6, fr→X, dropout 0, checkpoints.
 - 17:50 : **KL validé par l'organisateur** (selon l'utilisateur). Plan inspiré de TomClv/hB3 (0,581 : toutes couches r32, fr→X seul, poids br1,1/oc0,6/ca1,4, dropout 0, init d'un adapter, KL 1,5 renforcé sur les premiers tokens + ancres non reprises). Nouvelles options de train.py : INIT, DIR, LANG_W, DROPOUT, KL_FRONT. Runs L40S, tous sur sft_v5 fr→X avec LANG_W br=1,4/oc=0,7/ca=1,0 et CKPT 25/50/75 % :
   - 020a = continuation de 013last, lr 1e-4, 40k ex ;
   - 020b = 12 dernières couches depuis zéro, dropout 0 ;
