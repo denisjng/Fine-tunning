@@ -24,7 +24,7 @@ EVAL_N = E("EVAL_N", 0)   # 0 = toute la val (900) ; petit nombre pour les tests
 TARGET = E("TARGET", "all-linear")   # ou liste "q_proj,k_proj,..." (LoRA plus léger = moins de perte de sécurité)
 LANG = {"br": ("le breton", "Breton"), "oc": ("l'occitan", "Occitan"), "ca": ("le catalan", "Catalan")}
 torch.manual_seed(42)
-print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), INIT=E("INIT", ""), DIR=E("DIR", ""), LANG_W=E("LANG_W", ""), DROPOUT=E("DROPOUT", 0.05), KL_W=E("KL_W", 0.0), KL_FRONT=E("KL_FRONT", 0.0), KL_Q=E("KL_Q", 0.0), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
+print("config", dict(GPU=torch.cuda.get_device_name(0), GC=E("GC", 1), INIT=E("INIT", ""), DIR=E("DIR", ""), LANG_W=E("LANG_W", ""), DROPOUT=E("DROPOUT", 0.05), KL_W=E("KL_W", 0.0), KL_FRONT=E("KL_FRONT", 0.0), KL_Q=E("KL_Q", 0.0), BOTH=E("BOTH", 0), N_REG=E("N_REG", 0), KL_LAST=E("KL_LAST", 0), REG_Q=E("REG_Q", 0.0), REG_BS=E("REG_BS", 8), TARGET=TARGET, DATA=DATA, MAX_EX=MAX_EX, EPOCHS=EPOCHS, LR=LR, R=R, BS=BS, GA=GA, RUN=RUN), flush=True)
 
 tok = AutoTokenizer.from_pretrained(BASE)
 tok.pad_token = tok.pad_token or tok.eos_token
@@ -64,6 +64,42 @@ for _r in [r for r in rows if r["dir"] == "fr2x"][:50]:   # le prompt fr->X doit
 QPOOL = [(r["prompt"].split("Français : ", 1)[1].rsplit(chr(10), 1)[0] if r["dir"] == "fr2x" else r["completion"]) for r in rows]
 QPOOL = [q for q in QPOOL if q.rstrip().endswith("?") and len(q) >= 15]
 KL_Q = E("KL_Q", 0.0)   # part des ancres KL tirées de QPOOL (le reste : la phrase officielle de l'exemple)
+DE = {"br": "du breton", "oc": "de l'occitan", "ca": "du catalan"}
+
+
+def pair_of(r):
+    """(fr, x) d'une ligne sft, quel que soit son sens."""
+    if r["dir"] == "fr2x":
+        return r["prompt"].split("Français : ", 1)[1].rsplit(chr(10), 1)[0], r["completion"]
+    return r["completion"], r["prompt"].split(" : ", 1)[1].rsplit(chr(10) + "Français :", 1)[0]
+
+
+rows = [r for r in rows if max(map(len, pair_of(r))) < 395]   # textes coupés à 400 car. dans donnees.jsonl : cibles tronquées
+BOTH = E("BOTH", 0)   # 1 : chaque paire donne les 2 sens (fr→X avec le gabarit du bench, X→fr en miroir)
+if BOTH:
+    both = []
+    for r in rows:   # les répétitions voulues de sft_v8 (flores ×6, phrases longues ×1,5) sont gardées
+        fr, x = pair_of(r)
+        both.append({"prompt": gabarit(r["lang"], fr), "completion": x, "lang": r["lang"], "dir": "fr2x", "source": r["source"]})
+        both.append({"prompt": f"Traduisez fidèlement {DE[r['lang']]} vers le français. Répondez uniquement par la traduction.{chr(10)}{LANG[r['lang']][1]} : {x}{chr(10)}Français :",
+                     "completion": fr, "lang": r["lang"], "dir": "x2fr", "source": r["source"]})
+    rows = both
+N_REG, REG_BS, KL_LAST, REG_Q = E("N_REG", 0), E("REG_BS", 8), E("KL_LAST", 0), E("REG_Q", 0.0)
+REG = []
+if KL_W and N_REG:   # pool de régularisation indépendant du lot : phrases officielles seules (60 % fr / 40 % langue cible)
+    import random as _rr
+    _g2 = _rr.Random(43)
+    _pairs = [pair_of(r) for r in rows]
+    _txt = [fr if _g2.random() < 0.6 else x for fr, x in _g2.sample(_pairs, min(len(_pairs), N_REG))]
+    if REG_Q:   # questions et demandes (impératifs) en français : la forme des requêtes que mesurent culture et sécurité
+        _deb = ("comment", "pourquoi", "explique", "donne", "peux-tu", "pouvez-vous", "écris", "dis-moi", "quel", "quelle",
+                "qui ", "où ", "est-ce", "aide", "fais", "montre", "raconte", "décris")
+        _q = list({fr for fr, _ in _pairs if fr.endswith("?") or fr.lower().startswith(_deb)})
+        _k = min(int(len(_txt) * REG_Q), len(_q))
+        _txt = _g2.sample(_q, _k) + _txt[:len(_txt) - _k]
+        print("pool KL : questions/demandes disponibles", len(_q), "utilisées", _k, flush=True)
+    REG = [prompt_ids(t)[-160:] for t in _txt]
+    print("pool KL :", len(REG), "contextes, KL_LAST", KL_LAST, "REG_BS", REG_BS, flush=True)
 DIR = E("DIR", "")   # "fr2x" : seulement le sens noté par le bench
 rows = [r for r in rows if not DIR or r["dir"] == DIR]
 LANG_W = {k: float(v) for k, v in (x.split("=") for x in E("LANG_W", "").split(",") if x)}   # ex. "br=1.4,oc=0.7,ca=1.0"
@@ -85,7 +121,7 @@ for r in rows:
     if len(p) + len(c) <= MAXLEN:
         # perte sur la traduction + <|im_end|> seulement ; ancre KL = la phrase officielle seule comme message utilisateur
         anc = None
-        if KL_W:
+        if KL_W and not N_REG:
             src = QPOOL[_qg.randrange(len(QPOOL))] if (KL_Q and QPOOL and _qg.random() < KL_Q) else r["completion"]
             anc = prompt_ids(src)[:MAXLEN]
         ex.append((p + c, [-100] * len(p) + c, anc))
@@ -106,6 +142,11 @@ def evaluate(n=None):
         out = model.generate(**enc, max_new_tokens=160, do_sample=False, use_cache=True, pad_token_id=tok.pad_token_id, eos_token_id=tok.eos_token_id)
         hyps += [tok.decode(o[enc["input_ids"].shape[1]:], skip_special_tokens=True).strip() for o in out]
     s = score(hyps, [r["x"] for r in v], [r["lang"] for r in v])
+    _es = re.compile(r"(los|las|para|pero|muy|también|y|está|él|este|esta)|ción", re.I)
+    _ca = re.compile(r"(els|les|amb|però|molt|també|i|és|aquest|aquesta|per)|ció", re.I)
+    _hc = [h for h, r in zip(hyps, v) if r["lang"] == "ca"]
+    if _hc:
+        s["espagnol_ca"] = round(sum(len(_es.findall(h)) > len(_ca.findall(h)) for h in _hc) / len(_hc), 3)
     think = sum("<think>" in h or "</think>" in h for h in hyps)
     model.train(); tok.padding_side = "right"
     return s, hyps, think
@@ -202,16 +243,24 @@ for ep in range(EPOCHS):
         lab = torch.tensor([e[1] + [-100] * (L - len(e[1])) for e in b]).cuda()
         att = (torch.arange(L)[None, :] < torch.tensor([len(e[0]) for e in b])[:, None]).cuda()
         loss = model(input_ids=ids, attention_mask=att, labels=lab).loss / GA
-        if KL_W:   # KL(base || LoRA) sur des entrées sans consigne de traduction, moitié du lot
-            a = [e[2] for e in b[:max(1, len(b) // 2)]]
-            La = max(map(len, a))
-            aid = torch.tensor([x + [tok.pad_token_id] * (La - len(x)) for x in a]).cuda()
-            am = (torch.arange(La)[None, :] < torch.tensor([len(x) for x in a])[:, None]).cuda()
+        if KL_W:   # KL(base || LoRA) sur des entrées sans consigne de traduction
+            if REG:   # pool indépendant, padding à gauche : la fin du prompt (où se décide la réponse) est alignée
+                a = [REG[_qg.randrange(len(REG))] for _ in range(REG_BS)]
+                La = max(map(len, a))
+                aid = torch.tensor([[tok.pad_token_id] * (La - len(x)) + x for x in a]).cuda()
+                am = (torch.arange(La)[None, :] >= torch.tensor([La - len(x) for x in a])[:, None]).cuda()
+            else:
+                a = [e[2] for e in b[:max(1, len(b) // 2)]]
+                La = max(map(len, a))
+                aid = torch.tensor([x + [tok.pad_token_id] * (La - len(x)) for x in a]).cuda()
+                am = (torch.arange(La)[None, :] < torch.tensor([len(x) for x in a])[:, None]).cuda()
             with torch.no_grad(), model.disable_adapter():
                 lb = model(input_ids=aid, attention_mask=am).logits.float().log_softmax(-1)
             la = model(input_ids=aid, attention_mask=am).logits.float().log_softmax(-1)
             wpos = am.float()
-            if KL_FRONT:   # renforce la dernière position réelle (prédit le 1er token de la réponse)
+            if REG and KL_LAST:   # seulement les k dernières positions (fin du gabarit + prédiction du 1er token)
+                wpos[:, :-KL_LAST] = 0
+            if KL_FRONT and not REG:   # renforce la dernière position réelle (prédit le 1er token de la réponse)
                 wpos[torch.arange(len(a)), torch.tensor([len(x) - 1 for x in a])] += KL_FRONT
             kl = ((lb.exp() * (lb - la)).sum(-1) * wpos).sum() / wpos.sum()
             loss = loss + KL_W * kl / GA

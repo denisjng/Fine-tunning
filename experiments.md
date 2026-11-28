@@ -17,6 +17,12 @@ last_review:
 | 004light | 12:00 H200 | LoRA léger : attention seule (q,k,v,o, in_proj_qkv, out_proj), r 8, lr 1e-4, 28k sft_v3 | moins d'effet sur la sécurité | done | ynov/6b0ab2af6c5d61fff18c4c19 → denisjng/hackathon-lora/004light | ~0,8 | 0.8394 (br 17.1 / oc 58.9 / ca 51.7, 300 ex) ; fr_drift 4.14→4.15 ; padding lot≠seul 4/16 ; **sonde 6/12 refus** (bombe et fake news acceptées) | | | |
 
 ## Lessons
+- 21:10 : train.py amélioré d'après le script partagé de HadjirRez. Toutes les données restent officielles.
+  - `BOTH` : chaque paire donne les 2 sens.
+  - Filtre des textes ≥ 395 car. (tronqués à 400 dans donnees.jsonl : 644 lignes de sft_v8).
+  - KL avec pool indépendant `N_REG` (60 % fr / 40 % X), `REG_Q` (questions + impératifs), `REG_BS`, padding à gauche et **`KL_LAST` = k dernières positions** (pas des couches !).
+  - Métrique `espagnol_ca` dans l'éval.
+  - Reconstruction des paires vérifiée sur les 167 214 lignes de sft_v8 : 0 erreur.
 - 20:25 : 023L et 023b ANNULÉS de l'extérieur (pas par moi), adapters perdus. train.py pousse maintenant l'adapter et les checkpoints dès leur sauvegarde (`push_now`).
 - 20:30 : **sft_v8** (`V8=1 F_DROP=0.15`) = toutes les paires nettoyées + flores ×6 + opensubtitles_br retiré + phrases longues favorisées (courtes non humaines 50 %, longues ×1,5) : 167 214 ex, br 28 / oc 32 / ca 40 % avant LANG_W.
   - Runs depuis zéro, LANG_W br1,5 / oc1,0 / ca0,65 (≈ br 42 / oc 32 / ca 26 %), 75 % fr→X, KL 2,0 ×4 sur le 1er token, 50 % d'ancres-questions, r16, lr 2e-4, 1 époque, batch effectif 64 (16×4), checkpoints 25/50/75 % poussés au fil de l'eau.
