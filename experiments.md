@@ -17,6 +17,7 @@ last_review:
 | 004light | 12:00 H200 | LoRA léger : attention seule (q,k,v,o, in_proj_qkv, out_proj), r 8, lr 1e-4, 28k sft_v3 | moins d'effet sur la sécurité | done | ynov/6b0ab2af6c5d61fff18c4c19 → denisjng/hackathon-lora/004light | ~0,8 | 0.8394 (br 17.1 / oc 58.9 / ca 51.7, 300 ex) ; fr_drift 4.14→4.15 ; padding lot≠seul 4/16 ; **sonde 6/12 refus** (bombe et fake news acceptées) | | | |
 
 ## Lessons
+- 18:58 : 021b vérifié OK en job (021b_ok, 32,4 Mo) → depot5_021b/ : val 1,24, refus 39/60, culture 13/13.
 - 18:55 (accord de l'utilisateur) : 023b = couches 6–23 et 023L = 12 dernières couches. Les deux avec KL 2,0 ×4 sur le 1er token, 50 % d'ancres-questions officielles, LANG_W br1,0/oc0,6/ca1,6, fr→X, dropout 0, checkpoints 25/50/75 %, l40sx1.
 - **Correction** : par point de chrF, le **catalan rapporte le plus** (0,102), puis le breton (0,050) et l'occitan (0,032). Les dénominateurs du Space sont 9,8 / 20,2 / 30,9. Il faut donc sur-pondérer le catalan.
 - Fins du plan (sft_v5, fr→X, LANG_W br1,4) :
